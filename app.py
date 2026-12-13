@@ -461,7 +461,7 @@ if supabase_config:
                                 st.warning(password_error)
                             else:
                                 try:
-                                    callback_url = st.context.url.split("#", 1)[0].split("?", 1)[0]
+                                    callback_url = get_setting("APP_URL", "http://localhost:8501").rstrip("/")
                                     auth_response = supabase_sign_up(
                                         auth_client,
                                         signup_email,
