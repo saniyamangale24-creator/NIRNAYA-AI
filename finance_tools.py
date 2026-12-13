@@ -1,15 +1,17 @@
 
-import os
 import math
 import numpy as np
 import pandas as pd
 
 from dotenv import load_dotenv
+from nirnaya_settings import get_setting
 
 # Load environment variables from the project .env file.
 load_dotenv()
 
-MODEL_NAME = os.getenv("GEMINI_FAST_MODEL", "gemini-3.5-flash-lite").strip()
+MODEL_NAME = str(
+    get_setting("GEMINI_FAST_MODEL", "gemini-3.5-flash-lite")
+).strip()
 
 
 # ==================================================
@@ -305,13 +307,12 @@ def answer_financial_question(
             + ". Please check your CSV format."
         )
 
-    api_key = os.getenv("GEMINI_API_KEY")
+    api_key = get_setting("GEMINI_API_KEY") or get_setting("GOOGLE_API_KEY")
 
     if not api_key:
         return (
-            "Gemini API key was not found. Check that your .env file is "
-            "in the project folder and contains GEMINI_API_KEY=your_actual_key. "
-            "Restart the app after correcting it."
+            "Gemini API key was not found. Configure GEMINI_API_KEY in your local .env "
+            "file or Streamlit secrets, then restart the app."
         )
 
     try:

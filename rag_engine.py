@@ -1,7 +1,6 @@
 
-import os
-
 from dotenv import load_dotenv
+from nirnaya_settings import get_setting
 
 load_dotenv()
 
@@ -11,15 +10,16 @@ def get_embeddings():
 
     from langchain_google_genai import GoogleGenerativeAIEmbeddings
 
-    api_key = os.getenv("GEMINI_API_KEY")
+    api_key = get_setting("GEMINI_API_KEY") or get_setting("GOOGLE_API_KEY")
 
     if not api_key:
-        raise ValueError("GEMINI_API_KEY not found.")
+        raise ValueError(
+            "Configure GEMINI_API_KEY in environment variables or Streamlit secrets."
+        )
 
     return GoogleGenerativeAIEmbeddings(
-        model=os.getenv(
-            "GEMINI_EMBEDDING_MODEL",
-            "models/gemini-embedding-001"
+        model=get_setting(
+            "GEMINI_EMBEDDING_MODEL", "models/gemini-embedding-001"
         ),
         google_api_key=api_key
     )
@@ -114,9 +114,11 @@ def stream_rag_answer(question, retrieved_documents):
         yield "I could not find relevant information in the uploaded document."
         return
 
-    api_key = os.getenv("GEMINI_API_KEY")
+    api_key = get_setting("GEMINI_API_KEY") or get_setting("GOOGLE_API_KEY")
     if not api_key:
-        raise ValueError("GEMINI_API_KEY not found.")
+        raise ValueError(
+            "Configure GEMINI_API_KEY in environment variables or Streamlit secrets."
+        )
 
     context = build_rag_context(retrieved_documents)
     from google import genai
@@ -137,7 +139,7 @@ Give a concise structured answer with calculations where useful.
 """
 
     stream = client.models.generate_content_stream(
-        model=os.getenv("GEMINI_FAST_MODEL", "gemini-3.5-flash-lite"),
+        model=get_setting("GEMINI_FAST_MODEL", "gemini-3.5-flash-lite"),
         contents=prompt,
         config={"temperature": 0.1, "max_output_tokens": 500},
     )

@@ -4,12 +4,13 @@ import streamlit as st
 import pandas as pd
 import plotly.express as px
 from pathlib import Path
-import os
 import re
 import hashlib
 import sqlite3
 import json
 import uuid
+
+from nirnaya_settings import get_bool_setting, get_setting
 
 from document_processor import process_pdf, extract_account_metadata
 from transaction_extractor import extract_transactions_from_pdf
@@ -58,9 +59,13 @@ from scheme_guidance import (
 )
 from supabase_storage import (
     delete_goal as delete_supabase_goal,
+    load_document_chunks as load_supabase_document_chunks,
     save_document_chunks as save_supabase_document_chunks,
+    load_goal_milestones as load_supabase_goal_milestones,
     load_goals as load_supabase_goals,
+    load_transactions as load_supabase_transactions,
     save_goals as save_supabase_goals,
+    save_goal_milestone as save_supabase_goal_milestone,
     save_transactions as save_supabase_transactions,
 )
 
@@ -252,12 +257,16 @@ BRAND_MARK_DATA = BRAND_MARK_PATH.read_bytes() if BRAND_MARK_PATH.is_file() else
 
 supabase_config = get_supabase_config()
 authenticated_user_id = st.session_state.get("nirnaya_authenticated_user_id")
-require_auth = os.getenv("NIRNAYA_REQUIRE_AUTH", "false").strip().lower() in {
-    "1", "true", "yes", "on"
-}
-supabase_storage_enabled = os.getenv("NIRNAYA_SUPABASE_STORAGE_ENABLED", "false").strip().lower() in {
-    "1", "true", "yes", "on"
-}
+try:
+    require_auth = get_bool_setting(
+        "NIRNAYA_REQUIRE_AUTH", default=False, strict=True
+    )
+    supabase_storage_enabled = get_bool_setting(
+        "NIRNAYA_SUPABASE_STORAGE_ENABLED", default=False, strict=True
+    )
+except ValueError as exc:
+    st.error(f"Invalid deployment setting: {exc}")
+    st.stop()
 
 if require_auth and not supabase_config:
     st.error(
@@ -550,6 +559,32 @@ def _load_saved_financial_goals():
 
 def _get_goal_milestones(goal_name):
     """Return milestone percentages already announced for a goal."""
+    if authenticated_user_id and supabase_storage_enabled:
+        try:
+            cache_key = "nirnaya_goal_milestones_by_name"
+            owner_key = "nirnaya_goal_milestones_cache_owner"
+            milestones_by_name = st.session_state.get(cache_key)
+            if (
+                st.session_state.get(owner_key) != str(authenticated_user_id)
+                or not isinstance(milestones_by_name, dict)
+            ):
+                milestones_by_name = load_supabase_goal_milestones(
+                    st.session_state["nirnaya_supabase_client"],
+                    authenticated_user_id,
+                )
+                st.session_state[cache_key] = milestones_by_name
+                st.session_state[owner_key] = str(authenticated_user_id)
+
+            requested_name = str(goal_name).strip().casefold()
+            for saved_name, percentages in milestones_by_name.items():
+                if str(saved_name).strip().casefold() == requested_name:
+                    return set(percentages)
+            return set()
+        except Exception as error:
+            st.error("Goal milestones could not be loaded from Supabase.")
+            st.caption(f"Technical details: {type(error).__name__}")
+            return set()
+
     try:
         GOALS_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
         with sqlite3.connect(GOALS_DB_PATH) as connection:
@@ -573,6 +608,37 @@ def _get_goal_milestones(goal_name):
 
 def _record_goal_milestone(goal_name, milestone_percent):
     """Persist a milestone announcement so it is not repeated on every rerun."""
+    if authenticated_user_id and supabase_storage_enabled:
+        try:
+            saved = save_supabase_goal_milestone(
+                st.session_state["nirnaya_supabase_client"],
+                authenticated_user_id,
+                goal_name,
+                milestone_percent,
+            )
+            if saved:
+                cache_key = "nirnaya_goal_milestones_by_name"
+                if (
+                    st.session_state.get("nirnaya_goal_milestones_cache_owner")
+                    == str(authenticated_user_id)
+                    and isinstance(st.session_state.get(cache_key), dict)
+                ):
+                    cached = st.session_state[cache_key]
+                    cache_name = next(
+                        (
+                            name for name in cached
+                            if str(name).strip().casefold()
+                            == str(goal_name).strip().casefold()
+                        ),
+                        str(goal_name),
+                    )
+                    cached.setdefault(cache_name, set()).add(int(milestone_percent))
+            return saved
+        except Exception as error:
+            st.error("Goal milestone could not be saved to Supabase.")
+            st.caption(f"Technical details: {type(error).__name__}")
+            return False
+
     try:
         GOALS_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
         with sqlite3.connect(GOALS_DB_PATH) as connection:
@@ -657,9 +723,23 @@ def _delete_saved_financial_goal(goal_name):
             )
             with sqlite3.connect(GOALS_DB_PATH) as connection:
                 connection.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS goal_milestones (
+                        goal_name TEXT NOT NULL COLLATE NOCASE,
+                        milestone_percent INTEGER NOT NULL,
+                        PRIMARY KEY (goal_name, milestone_percent)
+                    )
+                    """
+                )
+                connection.execute(
                     "DELETE FROM goal_milestones WHERE goal_name = ?",
                     (str(goal_name),),
                 )
+            cache = st.session_state.get("nirnaya_goal_milestones_by_name")
+            if isinstance(cache, dict):
+                for saved_name in list(cache):
+                    if str(saved_name).strip().casefold() == str(goal_name).strip().casefold():
+                        cache.pop(saved_name, None)
             return True
         except Exception as error:
             st.error("The selected goal could not be deleted. Check the approved schema and RLS policies.")
@@ -871,8 +951,8 @@ def detect_recurring_expenses(transactions):
     ).reset_index(drop=True)
 
 def _get_gemini_api_key():
-    """Read the Gemini key from environment variables or the local .env file."""
-    key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+    """Read the Gemini key from env, Streamlit secrets, or local .env."""
+    key = get_setting("GEMINI_API_KEY") or get_setting("GOOGLE_API_KEY")
     if key:
         return key.strip().strip('"').strip("'")
 
@@ -908,7 +988,8 @@ def _stream_gemini_copilot(prompt):
     api_key = _get_gemini_api_key()
     if not api_key:
         raise RuntimeError(
-            "Gemini API key was not found. Add GEMINI_API_KEY=your_key to your local .env file."
+            "Gemini API key was not found. Configure GEMINI_API_KEY in your local .env "
+            "file or Streamlit secrets."
         )
 
     try:
@@ -919,7 +1000,9 @@ def _stream_gemini_copilot(prompt):
         ) from exc
 
     # Use a lower-latency model for interactive answers; allow a .env override.
-    model_name = os.getenv("GEMINI_FAST_MODEL", "gemini-3.5-flash-lite").strip()
+    model_name = str(
+        get_setting("GEMINI_FAST_MODEL", "gemini-3.5-flash-lite")
+    ).strip()
     client = _get_gemini_client(api_key)
 
     stream = client.models.generate_content_stream(
@@ -1295,12 +1378,18 @@ with st.sidebar:
         unsafe_allow_html=True,
     )
     with upload_section:
+        data_source_options = ["Upload my data", "Use demo data"]
+        if authenticated_user_id and supabase_storage_enabled:
+            data_source_options.insert(1, "Load saved data")
+        elif st.session_state.get("nirnaya_data_mode") == "Load saved data":
+            st.session_state["nirnaya_data_mode"] = "Upload my data"
+
         data_mode = st.radio(
             "Choose your data source",
-            ["Upload my data", "Use demo data"],
+            data_source_options,
             index=0,
             horizontal=True,
-            help="Your uploaded file is used for the current app session. Demo data is fictional.",
+            help="Upload a file, load records saved to your signed-in account, or explore with fictional demo data.",
             key="nirnaya_data_mode",
         )
         if data_mode == "Upload my data":
@@ -1310,6 +1399,17 @@ with st.sidebar:
                   <p class="nirnaya-upload-kicker">Start here</p>
                   <h2>Upload your financial files</h2>
                   <p>Add a bank statement or transaction file to build your personal dashboard.</p>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+        elif data_mode == "Load saved data":
+            st.markdown(
+                """
+                <div class="nirnaya-upload-heading">
+                  <p class="nirnaya-upload-kicker">Your account</p>
+                  <h2>Load your saved financial data</h2>
+                  <p>Restore transactions and document text that you previously saved to your account.</p>
                 </div>
                 """,
                 unsafe_allow_html=True,
@@ -1735,8 +1835,13 @@ with st.sidebar:
                                     raise ValueError(
                                         "No readable document text was found. Scanned PDFs may require OCR."
                                     )
+                                source_id = hashlib.sha256(item["bytes"]).hexdigest()
                                 document_chunks.extend(
-                                    {**chunk, "source_file": filename}
+                                    {
+                                        **chunk,
+                                        "source_file": filename,
+                                        "source_id": source_id,
+                                    }
                                     for chunk in chunks
                                 )
                                 processing_report.append({
@@ -1830,13 +1935,73 @@ with st.sidebar:
                 except Exception as storage_error:
                     st.error("Document text could not be saved. Check that the approved schema and row-level security policies are installed.")
                     st.caption(f"Technical details: {type(storage_error).__name__}")
+        elif data_mode == "Load saved data":
+            st.caption(
+                "NIRNAYA reads only rows belonging to your signed-in account. "
+                "Loading saved documents does not call Gemini; indexing them for search is a separate action."
+            )
+            if st.button("Load my saved data", type="primary", key="load_supabase_saved_data"):
+                try:
+                    saved_transactions = load_supabase_transactions(
+                        st.session_state["nirnaya_supabase_client"],
+                        authenticated_user_id,
+                    )
+                    saved_chunks = load_supabase_document_chunks(
+                        st.session_state["nirnaya_supabase_client"],
+                        authenticated_user_id,
+                    )
+                    st.session_state["nirnaya_saved_transactions"] = pd.DataFrame(saved_transactions)
+                    st.session_state["nirnaya_saved_document_chunks"] = saved_chunks
+                    st.session_state["nirnaya_saved_data_owner"] = str(authenticated_user_id)
+                    st.session_state.pop("nirnaya_vector_store", None)
+                    st.session_state.pop("nirnaya_saved_documents_indexed", None)
+                    st.success(
+                        f"Loaded {len(saved_transactions):,} transaction row(s) and "
+                        f"{len(saved_chunks):,} document text chunk(s) from your account."
+                    )
+                except Exception as storage_error:
+                    st.error(
+                        "Saved data could not be loaded. Confirm the approved Supabase "
+                        "tables and row-level security policies are installed."
+                    )
+                    st.caption(f"Technical details: {type(storage_error).__name__}")
+
+            saved_owner = st.session_state.get("nirnaya_saved_data_owner")
+            saved_chunks = st.session_state.get("nirnaya_saved_document_chunks", [])
+            if saved_owner == str(authenticated_user_id):
+                saved_transactions = st.session_state.get("nirnaya_saved_transactions")
+                transaction_count = len(saved_transactions) if isinstance(saved_transactions, pd.DataFrame) else 0
+                st.info(
+                    f"Account data is ready: {transaction_count:,} transaction row(s) and "
+                    f"{len(saved_chunks):,} saved document chunk(s)."
+                )
+                if saved_chunks and not st.session_state.get("nirnaya_saved_documents_indexed"):
+                    st.caption(
+                        "Building search embeddings sends the saved document text to Gemini. "
+                        "Choose this only if you want to ask questions about those documents."
+                    )
+                    if st.button("Build document search index", key="index_saved_supabase_documents"):
+                        try:
+                            with st.spinner("Preparing document search index..."):
+                                st.session_state["nirnaya_vector_store"] = create_vector_store(saved_chunks)
+                            st.session_state["nirnaya_saved_documents_indexed"] = len(saved_chunks)
+                            st.success(
+                                f"Indexed {len(saved_chunks):,} document chunk(s). You can now ask questions about them."
+                            )
+                        except Exception as index_error:
+                            st.error("The saved documents could not be indexed. Check the Gemini configuration and try again.")
+                            st.caption(f"Technical details: {type(index_error).__name__}")
+                elif st.session_state.get("nirnaya_saved_documents_indexed"):
+                    st.success(
+                        f"{st.session_state['nirnaya_saved_documents_indexed']:,} saved document chunk(s) are indexed for Q&A."
+                    )
         else:
             st.info("Demo data is fictional and is only for exploring the app.")
 
 
 try:
-    if data_mode == "Upload my data":
-        if "nirnaya_universal_transactions" not in st.session_state:
+    if data_mode in ("Upload my data", "Load saved data"):
+        if data_mode == "Upload my data" and "nirnaya_universal_transactions" not in st.session_state:
             st.info("Upload a financial file above, or ask NIRNAYA a question without uploading anything.")
             st.markdown('## NIRNAYA Financial Assistant')
             st.caption("Ask about personal finance or type your income, expenses, goal amount, and timeframe. Uploading a file is optional.")
@@ -1899,7 +2064,20 @@ try:
                 st.rerun()
             st.stop()
 
-        raw_df = st.session_state["nirnaya_universal_transactions"].copy()
+        if data_mode == "Load saved data":
+            if st.session_state.get("nirnaya_saved_data_owner") != str(authenticated_user_id):
+                st.info("Choose **Load my saved data** above to restore records for your account.")
+                st.stop()
+            saved_df = st.session_state.get("nirnaya_saved_transactions")
+            if not isinstance(saved_df, pd.DataFrame) or saved_df.empty:
+                st.info(
+                    "No saved transactions were found. Upload a statement or choose demo data "
+                    "to explore the dashboard. Any saved document text remains available above."
+                )
+                st.stop()
+            raw_df = saved_df.copy()
+        else:
+            raw_df = st.session_state["nirnaya_universal_transactions"].copy()
 
         # First try automatic column recognition. If essential fields are not found,
         # let the user map their own headings to NIRNAYA's standard schema.
@@ -1908,6 +2086,12 @@ try:
         except ValueError as first_error:
             st.warning("NIRNAYA couldn't automatically recognise every required column. Map your file's columns below.")
             available_columns = ["Not available"] + list(raw_df.columns)
+            mapping_source = (
+                "saved Supabase data"
+                if data_mode == "Load saved data"
+                else ", ".join(st.session_state.get("nirnaya_universal_processed_files", [])) or "upload"
+            )
+            mapping_source_key = hashlib.sha256(mapping_source.encode("utf-8")).hexdigest()[:12]
             mapping = {}
             mapping_fields = [
                 ("date", "Date"),
@@ -1943,7 +2127,7 @@ try:
                         label,
                         available_columns,
                         index=default_index,
-                        key=f"map_{field_name}_{uploaded_file.name}",
+                        key=f"map_{field_name}_{mapping_source_key}",
                     )
                     if mapping[field_name] == "Not available":
                         mapping[field_name] = None
@@ -1953,13 +2137,13 @@ try:
                 try:
                     df = prepare_data(raw_df, column_mapping=actual_mapping)
                     st.session_state["nirnaya_mapped_data"] = df
-                    st.session_state["nirnaya_mapped_filename"] = uploaded_file.name
+                    st.session_state["nirnaya_mapped_filename"] = mapping_source
                     st.success("Columns mapped successfully.")
                 except Exception as mapping_error:
                     st.error(f"Could not use this mapping: {mapping_error}")
                     st.stop()
             elif (
-                st.session_state.get("nirnaya_mapped_filename") == uploaded_file.name
+                st.session_state.get("nirnaya_mapped_filename") == mapping_source
                 and isinstance(st.session_state.get("nirnaya_mapped_data"), pd.DataFrame)
             ):
                 df = st.session_state["nirnaya_mapped_data"]
@@ -1980,7 +2164,12 @@ if df.empty:
     st.warning("No valid transactions were found in the dataset.")
     st.stop()
 
-st.success(f"Loaded {len(df):,} valid transaction(s) from {'your upload' if data_mode == 'Upload my data' else 'demo data'}.")
+data_source_label = {
+    "Upload my data": "your upload",
+    "Load saved data": "your saved account data",
+    "Use demo data": "demo data",
+}[data_mode]
+st.success(f"Loaded {len(df):,} valid transaction(s) from {data_source_label}.")
 
 if (
     authenticated_user_id

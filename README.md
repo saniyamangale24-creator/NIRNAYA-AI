@@ -20,6 +20,18 @@ The app opens at `http://localhost:8501`. Use the demo dataset or upload CSV/Exc
 
 Copy `.env.example` to `.env` and set `GEMINI_API_KEY` for Gemini explanations and RAG embeddings. Local dashboard calculations work without Gemini. Keep `.env` private.
 
+For Streamlit Community Cloud, add the required values in the app's **Settings → Secrets** as TOML instead of uploading `.env`:
+
+```toml
+GEMINI_API_KEY = "your-gemini-api-key"
+SUPABASE_URL = "https://your-project-ref.supabase.co"
+SUPABASE_PUBLISHABLE_KEY = "your-supabase-publishable-key"
+NIRNAYA_REQUIRE_AUTH = true
+NIRNAYA_SUPABASE_STORAGE_ENABLED = false
+```
+
+Only enable Supabase storage after reviewing and applying the documented schema safely. Never paste real values into README or commit them.
+
 ## Supabase authentication
 
 Email/password sign-in is implemented and has been successfully used with this project. Configure `SUPABASE_URL` and a public `SUPABASE_PUBLISHABLE_KEY` (or legacy `SUPABASE_ANON_KEY`) in `.env`; never use a secret/service-role key. See [SUPABASE_SETUP.md](SUPABASE_SETUP.md).
