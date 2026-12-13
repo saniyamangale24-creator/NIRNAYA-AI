@@ -1,0 +1,36 @@
+[theme]
+# Start in dark mode. Users can still choose Light from Streamlit's theme menu.
+base = "dark"
+font = "Inter, Segoe UI Variable, Aptos, system-ui, sans-serif"
+baseFontSize = 17
+baseFontWeight = 400
+
+[theme.light]
+primaryColor = "#5D4DE2"
+backgroundColor = "#E7EEFC"
+secondaryBackgroundColor = "#F1EAFE"
+textColor = "#1B2547"
+borderColor = "#C5CDEC"
+chartCategoricalColors = ["#5D4DE2", "#0799A6", "#E87555", "#3280D2", "#9654C8", "#D2941C"]
+
+[theme.light.sidebar]
+primaryColor = "#5849D4"
+backgroundColor = "#D9E3F8"
+secondaryBackgroundColor = "#E7EAFB"
+textColor = "#1B2547"
+borderColor = "#BBC8E9"
+
+[theme.dark]
+primaryColor = "#6454D5"
+backgroundColor = "#0C1328"
+secondaryBackgroundColor = "#141E3B"
+textColor = "#EDF0FF"
+borderColor = "#2A365D"
+chartCategoricalColors = ["#40D9D2", "#A88BFF", "#FF9979", "#82A9FF", "#71D4A8"]
+
+[theme.dark.sidebar]
+primaryColor = "#8174E7"
+backgroundColor = "#111A34"
+secondaryBackgroundColor = "#182449"
+textColor = "#EDF0FF"
+borderColor = "#2B3A65"

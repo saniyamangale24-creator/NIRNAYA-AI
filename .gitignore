@@ -1,0 +1,44 @@
+
+# Local credentials. Keep the safe template versionable.
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+secrets.toml
+*.pem
+*.key
+
+# Local Python environments and generated files.
+.venv/
+venv/
+ENV/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+pytest-cache-files-*/
+.coverage
+htmlcov/
+
+# Local databases, uploaded statements, and private user data.
+data/
+uploads/
+user_uploads/
+private_uploads/
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.sqlite-*
+
+# Per-machine editor settings and local backups / API smoke-test apps.
+.vscode/
+/app_before_agentic_copilot.py
+/add_agentic_copilot.py
+/test_gemini.py
+/test_rag.py
+
+# Common operating-system files.
+.DS_Store
+Thumbs.db
