@@ -42,3 +42,6 @@ private_uploads/
 # Common operating-system files.
 .DS_Store
 Thumbs.db
+!data/
+data/*
+!data/sample_transactions.csv

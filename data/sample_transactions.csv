@@ -1,0 +1,17 @@
+
+date,description,category,type,amount
+2026-10-01,Monthly Salary,Salary,Income,45000
+2026-10-02,House Rent,Housing,Expense,12000
+2026-10-03,Grocery Shopping,Food,Expense,2500
+2026-10-04,Local Train Pass,Transport,Expense,500
+2026-10-05,Freelance Project,Freelance,Income,8000
+2026-10-06,Electricity Bill,Utilities,Expense,1200
+2026-10-08,Restaurant Dinner,Food,Expense,850
+2026-10-10,Online Shopping,Shopping,Expense,2200
+2026-10-12,Mobile Recharge,Utilities,Expense,400
+2026-10-14,Medical Expense,Healthcare,Expense,700
+2026-10-16,Groceries,Food,Expense,1800
+2026-10-18,Cab Ride,Transport,Expense,350
+2026-10-20,Streaming Subscription,Entertainment,Expense,299
+2026-10-22,Freelance Payment,Freelance,Income,5000
+2026-10-23,Coffee,Food,Expense,180
