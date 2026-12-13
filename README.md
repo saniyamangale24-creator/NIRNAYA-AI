@@ -1,4 +1,6 @@
-# NIRNAYA AI - Financial Life Companion
+# NIRNAYA-AI - Financial Life Companion
+
+**Agentic AI Financial Life Companion**
 
 NIRNAYA is a Streamlit personal-finance dashboard for transaction analysis, budgeting, financial goals, cash-flow forecasts, document extraction, and AI-assisted financial Q&A.
 
